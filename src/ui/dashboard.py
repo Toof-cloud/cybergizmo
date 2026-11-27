@@ -1,7 +1,8 @@
-"""Dashboard: OJT countdown, time tracker stats, GitHub-style activity calendar, and 8-week roadmap."""
+"""Dashboard: Apple-inspired OJT readiness, time tracker, GitHub-style calendar, and 8-week roadmap."""
 
+import html
 from datetime import date, timedelta
-from typing import Any, Dict, List
+from typing import Any, Dict
 
 import streamlit as st
 
@@ -27,14 +28,15 @@ def _compute_streak(activity_map: Dict[str, Dict[str, Any]]) -> int:
     return streak
 
 
-def _render_github_calendar(activity_map: Dict[str, Dict[str, Any]], weeks: int = 16):
-    """Render a clean GitHub-style contribution heatmap (scrollable on mobile)."""
+def _render_github_calendar(activity_map: Dict[str, Dict[str, Any]], weeks: int = 20):
+    """Render an Apple-styled GitHub contribution heatmap (scrollable on mobile)."""
     today = date.today()
-    # Align start to Sunday of (weeks - 1) weeks ago
     days_since_sunday = (today.weekday() + 1) % 7
     end_sunday = today - timedelta(days=days_since_sunday)
     start_date = end_sunday - timedelta(days=(weeks - 1) * 7)
 
+    active_days = 0
+    total_cards = 0
     columns_html = []
     cursor = start_date
     for _ in range(weeks):
@@ -42,12 +44,15 @@ def _render_github_calendar(activity_map: Dict[str, Dict[str, Any]], weeks: int 
         for _ in range(7):
             d_str = cursor.isoformat()
             if cursor > today:
-                cells.append('<div class="gh-cell gh-empty" title=""></div>')
+                cells.append('<div class="gh-cell gh-empty"></div>')
             else:
                 entry = activity_map.get(d_str, {})
                 mins = float(entry.get("minutes_studied", 0))
                 cards = int(entry.get("cards_reviewed", 0))
                 score = mins + cards * 1.5
+                if score > 0:
+                    active_days += 1
+                    total_cards += cards
                 if score == 0:
                     lvl = "gh-0"
                 elif score < 10:
@@ -58,13 +63,17 @@ def _render_github_calendar(activity_map: Dict[str, Dict[str, Any]], weeks: int 
                     lvl = "gh-3"
                 else:
                     lvl = "gh-4"
-                title = f"{d_str}: {mins:.1f} min, {cards} cards"
+                title = html.escape(f"{d_str} · {mins:.1f} min · {cards} cards")
                 cells.append(f'<div class="gh-cell {lvl}" title="{title}"></div>')
             cursor += timedelta(days=1)
         columns_html.append(f'<div class="gh-col">{"".join(cells)}</div>')
 
-    html = f"""
+    markup = f"""
     <div class="gh-wrapper">
+        <div class="gh-header">
+            <span><strong>{active_days}</strong> active days in the last {weeks} weeks</span>
+            <span>{total_cards} reviews logged</span>
+        </div>
         <div class="gh-grid">
             {"".join(columns_html)}
         </div>
@@ -79,17 +88,14 @@ def _render_github_calendar(activity_map: Dict[str, Dict[str, Any]], weeks: int 
         </div>
     </div>
     """
-    st.markdown(html, unsafe_allow_html=True)
+    st.markdown(markup, unsafe_allow_html=True)
 
 
 def render_dashboard(db: CyberDatabase):
-    st.subheader("📊 OJT Readiness Dashboard")
-
     cards = db.get_cards()
     activity_list = db.get_all_activity()
     activity_map = {a["log_date"]: a for a in activity_list}
 
-    # OJT Countdown
     ojt_str = db.get_setting("ojt_start_date", (date.today() + timedelta(days=60)).isoformat())
     try:
         ojt_date = date.fromisoformat(ojt_str)
@@ -97,7 +103,6 @@ def render_dashboard(db: CyberDatabase):
         ojt_date = date.today() + timedelta(days=60)
     days_left = max(0, (ojt_date - date.today()).days)
 
-    # Metrics
     today_str = date.today().isoformat()
     today_act = activity_map.get(today_str, {})
     mins_today = float(today_act.get("minutes_studied", 0))
@@ -107,43 +112,75 @@ def render_dashboard(db: CyberDatabase):
     mastery_pct = int((mastered_count / len(cards)) * 100) if cards else 0
     streak = _compute_streak(activity_map)
 
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("⏳ OJT Countdown", f"{days_left} days")
-    c2.metric("🔥 Study Streak", f"{streak} days")
-    c3.metric("⏱️ Today / Total", f"{mins_today:.0f}m / {total_mins/60:.1f}h")
-    c4.metric("🧠 Due / Mastery", f"{due_count} due ({mastery_pct}%)")
+    # Responsive 4-col (desktop) / 2x2 (phone) Apple KPI Cards
+    st.markdown(
+        f"""
+        <div class="kpi-grid">
+            <div class="kpi-card">
+                <div class="kpi-label">OJT Countdown</div>
+                <div class="kpi-value">{days_left}d</div>
+                <div class="kpi-sub">Target {ojt_date.strftime("%b %d")}</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Study Streak</div>
+                <div class="kpi-value">{streak}d</div>
+                <div class="kpi-sub">Daily consistency</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Time Studied</div>
+                <div class="kpi-value">{mins_today:.0f}m</div>
+                <div class="kpi-sub">{total_mins/60:.1f} hrs total</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Readiness</div>
+                <div class="kpi-value">{mastery_pct}%</div>
+                <div class="kpi-sub">{due_count} cards due today</div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
-    # GitHub-style Activity Calendar
-    st.markdown("### 📅 Study Activity Calendar")
-    _render_github_calendar(activity_map, weeks=16)
+    st.markdown('<div class="section-title">Activity Calendar</div>', unsafe_allow_html=True)
+    _render_github_calendar(activity_map, weeks=20)
 
-    # Track Mastery Breakdown
-    st.markdown("### 🛡️ Track Readiness")
+    st.markdown('<div class="section-title">Track Mastery</div>', unsafe_allow_html=True)
     for track in TRACKS:
         t_cards = [c for c in cards if c["track"] == track]
         if not t_cards:
             continue
         t_mastered = sum(1 for c in t_cards if get_card_status(c) in ("Review", "Mastered"))
         t_due = sum(1 for c in t_cards if is_due(c, today_str))
-        pct = t_mastered / len(t_cards)
-        st.write(f"**{track}** — {t_mastered}/{len(t_cards)} mastered · {t_due} due")
-        st.progress(pct)
+        pct = int((t_mastered / len(t_cards)) * 100)
+        st.markdown(
+            f"""
+            <div class="track-row">
+                <div class="track-row-top">
+                    <span>{html.escape(track)}</span>
+                    <span class="track-row-meta">{t_mastered}/{len(t_cards)} mastered · {t_due} due</span>
+                </div>
+                <div class="track-bar-bg">
+                    <div class="track-bar-fill" style="width: {pct}%;"></div>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
-    # 8-Week OJT Roadmap
-    st.markdown("### 🗺️ 8-Week OJT Study Roadmap")
+    st.markdown('<div class="section-title">8-Week OJT Roadmap</div>', unsafe_allow_html=True)
     roadmap = db.get_roadmap()
     if roadmap:
         done_count = sum(1 for r in roadmap if r["completed"])
-        st.caption(f"Completed {done_count} of {len(roadmap)} milestones")
+        st.caption(f"{done_count} of {len(roadmap)} milestones completed")
         for week in range(1, 9):
             w_items = [r for r in roadmap if r["week_num"] == week]
             if not w_items:
                 continue
             w_done = sum(1 for r in w_items if r["completed"])
-            with st.expander(f"Week {week} ({w_done}/{len(w_items)} done)", expanded=(w_done < len(w_items) and week <= 2)):
+            with st.expander(f"Week {week} · {w_done}/{len(w_items)} done", expanded=(w_done < len(w_items) and week == 1)):
                 for item in w_items:
                     checked = st.checkbox(
-                        f"[{item['track']}] {item['title']}",
+                        f"{item['title']}  ·  `{item['track']}`",
                         value=bool(item["completed"]),
                         key=f"rm_{item['milestone_id']}",
                     )
@@ -151,10 +188,9 @@ def render_dashboard(db: CyberDatabase):
                         db.toggle_milestone(item["milestone_id"], checked)
                         st.rerun()
 
-    # OJT Date Setting
-    with st.expander("⚙️ OJT Target Date"):
+    with st.expander("Target OJT Date"):
         new_date = st.date_input("OJT Start Date", value=ojt_date)
-        if st.button("Save OJT Date"):
+        if st.button("Update Date", type="primary"):
             db.set_setting("ojt_start_date", new_date.isoformat())
-            st.success("OJT date updated!")
+            st.success("OJT date updated.")
             st.rerun()
