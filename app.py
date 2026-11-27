@@ -48,16 +48,14 @@ st.markdown(
 
     .block-container {
         max-width: 840px;
-        padding-top: 1.25rem;
+        padding-top: 4.25rem;
         padding-bottom: 3.5rem;
     }
 
     /* Hide default Streamlit chrome clutter */
     #MainMenu, footer { visibility: hidden; }
     header[data-testid="stHeader"] {
-        background: rgba(0, 0, 0, 0.65);
-        backdrop-filter: blur(18px);
-        -webkit-backdrop-filter: blur(18px);
+        background: transparent;
     }
 
     /* Top App Header */
@@ -359,7 +357,7 @@ st.markdown(
         .block-container {
             padding-left: 0.9rem;
             padding-right: 0.9rem;
-            padding-top: 0.75rem;
+            padding-top: 3.75rem;
         }
         .kpi-grid {
             grid-template-columns: repeat(2, minmax(0, 1fr));
